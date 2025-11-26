@@ -1,0 +1,263 @@
+import SwiftUI
+import SwiftData
+ @main
+struct NotesApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+        .modelContainer(for: Note.self)
+    }
+}
+ 
+import SwiftUI
+import SwiftData
+
+// MARK: - Note Model
+
+@Model
+final class Note {
+    var title: String
+    var body: String
+    var createdAt: Date
+    var updatedAt: Date
+    
+    init(title: String, body: String, createdAt: Date = Date(), updatedAt: Date = Date()) {
+        self.title = title
+        self.body = body
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+// MARK: - Main Notes List Screen
+
+struct ContentView: View {
+    @Environment(\.modelContext) private var context
+    
+    // saare notes updatedAt ke hisaab se (latest upar)
+    @Query(sort: \Note.updatedAt, order: .reverse)
+    private var notes: [Note]
+    
+    @State private var searchText: String = ""
+    @State private var showingCreateSheet: Bool = false
+    
+    // search filter
+    private var filteredNotes: [Note] {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return notes
+        }
+        let lower = trimmed.lowercased()
+        return notes.filter { note in
+            note.title.lowercased().contains(lower) ||
+            note.body.lowercased().contains(lower)
+        }
+    }
+    
+    var body: some View {
+        NavigationStack {
+            Group {
+                if filteredNotes.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "note.text")
+                            .font(.system(size: 42))
+                        Text("No Notes Yet")
+                            .font(.headline)
+                        Text("Tap the + button to create your first note.")
+.font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(filteredNotes) { note in
+                            NavigationLink {
+                                NoteEditorView(note: note)
+                            } label: {
+                                NoteRow(note: note)
+                            }
+                        }
+                        .onDelete(perform: deleteNotes)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Notes")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingCreateSheet = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Create Note")
+                }
+            }
+            .searchable(text: $searchText, prompt: "Search notes")
+            .sheet(isPresented: $showingCreateSheet) {
+                NewNoteView()
+ }
+        }
+    }
+    
+    // delete function
+    private func deleteNotes(at offsets: IndexSet) {
+        // Index filteredNotes ke hisaab se aata hai
+        for index in offsets {
+            let note = filteredNotes[index]
+            context.delete(note)
+        }
+        
+        do {
+            try context.save()
+        } catch {
+            print("Failed to delete notes: \(error)")
+        }
+    }
+}
+
+// MARK: - Note Row View
+
+struct NoteRow: View {
+    let note: Note
+    
+    private var formattedDate: String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: note.updatedAt)
+    }
+var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(note.title.isEmpty ? "Untitled" : note.title)
+                .font(.headline)
+                .lineLimit(1)
+            
+            if !note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(note.body)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            
+            Text(formattedDate)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - New Note Screen
+
+struct NewNoteView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    
+    @State private var title: String = ""
+    @State private var bodyText: String = ""
+    
+    var body: some View {
+        NavigationStack {
+ VStack(spacing: 0) {
+                TextField("Title", text: $title)
+                    .font(.title2.weight(.semibold))
+                    .padding()
+                
+                Divider()
+                
+                TextEditor(text: $bodyText)
+                    .padding(8)
+            }
+            .navigationTitle("New Note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saveNote()
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                              bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+private func saveNote() {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBody = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        
+        let note = Note(title: trimmedTitle, body: trimmedBody)
+        context.insert(note)
+        
+        do {
+            try context.save()
+        } catch {
+            print("Failed to save note: \(error)")
+        }
+        
+        dismiss()
+    }
+}
+
+// MARK: - Edit Note Screen
+
+struct NoteEditorView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    
+    @Bindable var note: Note
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Title", text: $note.title)
+                .font(.title2.weight(.semibold))
+                .padding()
+Divider()
+            
+            TextEditor(text: $note.body)
+                .padding(8)
+        }
+        .navigationTitle("Edit Note")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    saveChanges()
+                }
+            }
+        }
+    }
+    
+    private func saveChanges() {
+        note.updatedAt = Date()
+        
+        do {
+            try context.save()
+        } catch {
+            print("Failed to save changes: \(error)")
+        }
+        
+        dismiss()
+    }
+}
+
+// MARK: - Preview
+
+#Preview {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: Note.self, configurations: config)
+    
+    let context = container.mainContext
+    let sample1 = Note(title: "Sample Note", body: "This is a preview note.")
+    let sample2 = Note(title: "Shopping List", body: "Milk\nBread\nEggs")
+    context.insert(sample1)
+    context.insert(sample2)
+    
+    return ContentView()
+        .modelContainer(container)
+}
